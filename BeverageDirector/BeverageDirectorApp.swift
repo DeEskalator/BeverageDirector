@@ -7,6 +7,7 @@
 
 import os
 import ServiceManagement
+import Sparkle
 import SwiftUI
 
 @main
@@ -52,9 +53,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let profiles = MenuBarProfiles()
     var openSettings: () -> Void = {}
     private var statusItem: StatusItemController?
+    /// Lazy so it can name `self` as its delegate; Sparkle only holds delegates weakly.
+    private lazy var updaterController = SPUStandardUpdaterController(
+        startingUpdater: true,
+        updaterDelegate: nil,
+        userDriverDelegate: self
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = StatusItemController(profiles: profiles) { [weak self] in
+        statusItem = StatusItemController(profiles: profiles, updaterController: updaterController) { [weak self] in
             self?.openSettings()
         }
         profiles.apply()
@@ -66,15 +73,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// A menu bar app can't let a scheduled update alert steal focus, so Sparkle asks us to point out pending updates ourselves.
+extension AppDelegate: SPUStandardUserDriverDelegate {
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        Logger.updates.notice("Showing update \(update.displayVersionString, privacy: .public), user initiated: \(state.userInitiated)")
+        if !state.userInitiated {
+            statusItem?.isUpdateAvailable = true
+        }
+    }
+
+    func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+        statusItem?.isUpdateAvailable = false
+    }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        statusItem?.isUpdateAvailable = false
+    }
+}
+
 /// The "…" item: left click toggles the state, right click (or control-click) shows a small menu.
 final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let profiles: MenuBarProfiles
+    private let updaterController: SPUStandardUpdaterController
     private let openSettings: () -> Void
     private var observation: Task<Void, Never>?
 
-    init(profiles: MenuBarProfiles, openSettings: @escaping () -> Void) {
+    /// Set when a background check found an update the user hasn't looked at yet.
+    var isUpdateAvailable = false {
+        didSet { render(profiles.current) }
+    }
+
+    init(profiles: MenuBarProfiles, updaterController: SPUStandardUpdaterController, openSettings: @escaping () -> Void) {
         self.profiles = profiles
+        self.updaterController = updaterController
         self.openSettings = openSettings
         super.init()
 
@@ -104,6 +138,7 @@ final class StatusItemController: NSObject {
         guard let button = statusItem.button else { return }
         button.image = NSImage(systemSymbolName: mode.statusItemSymbol, accessibilityDescription: "BeverageDirector: \(mode.title)")
         button.toolTip = "\(mode.title) — click to switch to \(mode.toggled.title), right-click for options"
+            + (isUpdateAvailable ? "\nAn update is available" : "")
     }
 
     @objc private func clicked() {
@@ -142,6 +177,21 @@ final class StatusItemController: NSObject {
         menu.addItem(settings)
 
         menu.addItem(.separator())
+
+        let about = NSMenuItem(title: "About BeverageDirector", action: #selector(aboutChosen), keyEquivalent: "")
+        about.target = self
+        menu.addItem(about)
+
+        // Targeting the controller lets Sparkle disable the item while a check is already running.
+        let checkForUpdates = NSMenuItem(
+            title: isUpdateAvailable ? "Update Available…" : "Check for Updates…",
+            action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+            keyEquivalent: ""
+        )
+        checkForUpdates.target = updaterController
+        menu.addItem(checkForUpdates)
+
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit BeverageDirector", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         // Attach the menu for this one click only, so a left click keeps toggling.
@@ -152,6 +202,12 @@ final class StatusItemController: NSObject {
 
     @objc private func settingsChosen() {
         openSettings()
+    }
+
+    @objc private func aboutChosen() {
+        // We're usually an accessory app, so bring ourselves forward or the panel opens behind other windows.
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
     }
 
     /// Titles and seconds for the "Automatically Collapse" submenu; 0 means never.

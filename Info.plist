@@ -2,17 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/DeEskalator/BeverageDirector/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>S0MG53ydaPMGYKL6Y5Yg6/YBlUij+YSBdJYzCjhuH+w=</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>net.dog-cow.BeverageDirector.configuration</string>
-			<key>UTTypeDescription</key>
-			<string>BeverageDirector Configuration</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.json</string>
 			</array>
+			<key>UTTypeDescription</key>
+			<string>BeverageDirector Configuration</string>
+			<key>UTTypeIdentifier</key>
+			<string>net.dog-cow.BeverageDirector.configuration</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
