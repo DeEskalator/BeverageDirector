@@ -191,6 +191,11 @@ final class StatusItemController: NSObject {
         checkForUpdates.target = updaterController
         menu.addItem(checkForUpdates)
 
+        let automaticChecks = NSMenuItem(title: "Automatically Check for Updates", action: #selector(toggleAutomaticChecks), keyEquivalent: "")
+        automaticChecks.target = self
+        automaticChecks.state = updaterController.updater.automaticallyChecksForUpdates ? .on : .off
+        menu.addItem(automaticChecks)
+
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit BeverageDirector", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
@@ -208,6 +213,13 @@ final class StatusItemController: NSObject {
         // We're usually an accessory app, so bring ourselves forward or the panel opens behind other windows.
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    /// Choosing either way here also answers Sparkle's "check automatically?" question, so it won't ask again.
+    @objc private func toggleAutomaticChecks() {
+        let updater = updaterController.updater
+        updater.automaticallyChecksForUpdates.toggle()
+        Logger.updates.notice("Automatic checks: \(updater.automaticallyChecksForUpdates)")
     }
 
     /// Titles and seconds for the "Automatically Collapse" submenu; 0 means never.
