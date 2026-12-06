@@ -189,9 +189,28 @@ enum MenuBarAllowList {
             let data = try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
             set(key, data as CFData, suite, container)
             Logger.allowList.info("Wrote \(data.count) bytes, synchronize: \(synchronize(suite, container).boolValue)")
+            nudgeObservers()
         } catch {
             Logger.allowList.error("Encode failed: \(String(describing: error), privacy: .public)")
         }
+    }
+
+    // MARK: - Waking up MenuBarAgent
+
+    // Normally MenuBarAgent hears about our writes through its KVO registration with cfprefsd. When the user's
+    // `cfprefsd agent` gets respawned, that registration can be lost: writes still land in cfprefsd and on disk,
+    // but MenuBarAgent stops logging `Preferences: changed 'trackedApplications'` until something forces a reload.
+    // `_CFPreferencesPostValuesChangedInDomains` broadcasts "these domains changed externally" (distributed note
+    // "com.apple.CFPreferences" + notify "com.apple.CFPreferences._domainsChangedExternally") without relying on
+    // cfprefsd's observer list. Verified on 2026-12-06: MenuBarAgent applied the change ~35 ms later, even from the sandbox.
+    // Watch it with: `log stream --predicate 'process == "MenuBarAgent" AND category == "SystemItemMenuBarPreferences"'`
+
+    private typealias DomainsChanged = @convention(c) (CFArray) -> Void
+
+    private static func nudgeObservers() {
+        guard let post = symbol("_CFPreferencesPostValuesChangedInDomains", as: DomainsChanged.self) else { return }
+        Logger.allowList.notice("Posting values changed in \(suite as String, privacy: .public)")
+        post([suite] as CFArray)
     }
 }
 
