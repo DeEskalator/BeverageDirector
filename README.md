@@ -33,7 +33,12 @@ BeverageDirector doesn't fight the system and doesn't try to reorder the icons. 
 | Action | Result |
 |---|---|
 | Left-click **…** | Switch between Collapsed and Expanded |
-| Right-click (or Control-click) **…** | Menu with **Launch at Login**, **Automatically Collapse**, **Settings…** and **Quit BeverageDirector** |
+| Option-click **…** | Switch to Expanded without **Automatically Collapse** kicking in, so it stays until you click again |
+| Right-click (or Control-click) **…** | Menu with **Launch at Login**, **Automatically Collapse**, **Show Hidden Items When Expanded**, **Settings…** and **Quit BeverageDirector** |
+
+### Show Hidden Items When Expanded
+
+On Macs with a notch, macOS tucks menu bar icons that don't fit behind a **»**. With this option on, switching to Expanded also opens that **»** so every icon is visible right away, and switching back to Collapsed closes it again. BeverageDirector presses the **»** for you through Accessibility, so it asks for **Accessibility** access in System Settings › Privacy & Security the first time you turn the option on.
 
 ### Settings
 

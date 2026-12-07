@@ -50,7 +50,11 @@ struct BeverageDirectorApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let profiles = MenuBarProfiles()
+    let profiles: MenuBarProfiles = {
+        // Must run before MenuBarProfiles reads its state, or it seeds both states fresh.
+        SandboxedDefaultsImport.runIfNeeded()
+        return MenuBarProfiles()
+    }()
     var openSettings: () -> Void = {}
     private var statusItem: StatusItemController?
     /// Lazy so it can name `self` as its delegate; Sparkle only holds delegates weakly.
@@ -93,7 +97,7 @@ extension AppDelegate: SPUStandardUserDriverDelegate {
     }
 }
 
-/// The "…" item: left click toggles the state, right click (or control-click) shows a small menu.
+/// The "…" item: left click toggles the state (option-click skips auto-collapse), right click (or control-click) shows a small menu.
 final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let profiles: MenuBarProfiles
@@ -144,11 +148,34 @@ final class StatusItemController: NSObject {
     @objc private func clicked() {
         // No event means an accessibility press, which counts as a primary click.
         let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+        // MenuBarAgent hosts status items and forwards the click, so also ask the keyboard which modifiers are down.
+        let keyboardModifiers = NSEvent.modifierFlags
+        let modifiers = (event?.modifierFlags ?? []).union(keyboardModifiers)
+        Logger.profiles.notice("Status item clicked: \(Self.describe(event), privacy: .public), event modifiers [\(Self.describe(event?.modifierFlags ?? []), privacy: .public)], keyboard modifiers [\(Self.describe(keyboardModifiers), privacy: .public)]")
+        if event?.type == .rightMouseUp || modifiers.contains(.control) {
             showMenu()
+        } else if modifiers.contains(.option) {
+            Logger.profiles.notice("⌥ held: switching to \(self.profiles.current.toggled.title, privacy: .public) with auto-collapse off")
+            profiles.toggle(autoCollapse: false)
         } else {
             profiles.toggle()
         }
+    }
+
+    private static func describe(_ event: NSEvent?) -> String {
+        guard let event else { return "no event (accessibility press?)" }
+        switch event.type {
+        case .leftMouseUp: return "leftMouseUp"
+        case .rightMouseUp: return "rightMouseUp"
+        default: return "event type \(event.type.rawValue)"
+        }
+    }
+
+    private static func describe(_ flags: NSEvent.ModifierFlags) -> String {
+        [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+            .filter { flags.contains($0.0) }
+            .map(\.1)
+            .joined()
     }
 
     private func showMenu() {
@@ -171,6 +198,13 @@ final class StatusItemController: NSObject {
         }
         autoCollapse.submenu = delays
         menu.addItem(autoCollapse)
+
+        let showHiddenItems = NSMenuItem(title: "Show Hidden Items When Expanded", action: #selector(toggleShowHiddenItems), keyEquivalent: "")
+        showHiddenItems.target = self
+        showHiddenItems.state = profiles.showsHiddenItemsWhenExpanded ? .on : .off
+        showHiddenItems.toolTip = "Also opens the » next to the notch, so icons that don’t fit show up"
+            + (profiles.showsHiddenItemsWhenExpanded && !MenuBarOverflow.isTrusted ? ". Needs Accessibility access in System Settings." : ".")
+        menu.addItem(showHiddenItems)
 
         let settings = NSMenuItem(title: "Settings…", action: #selector(settingsChosen), keyEquivalent: ",")
         settings.target = self
@@ -233,6 +267,10 @@ final class StatusItemController: NSObject {
         ("After 10 Minutes", 600),
         ("After 30 Minutes", 1800),
     ]
+
+    @objc private func toggleShowHiddenItems() {
+        profiles.showsHiddenItemsWhenExpanded.toggle()
+    }
 
     @objc private func autoCollapseDelayChosen(_ sender: NSMenuItem) {
         profiles.autoCollapseDelay = sender.tag

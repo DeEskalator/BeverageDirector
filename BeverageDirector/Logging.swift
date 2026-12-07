@@ -12,6 +12,7 @@ extension Logger {
 
     nonisolated static let allowList = Logger(subsystem: subsystem, category: "MenuBarAllowList")
     nonisolated static let profiles = Logger(subsystem: subsystem, category: "MenuBarProfiles")
+    nonisolated static let overflow = Logger(subsystem: subsystem, category: "MenuBarOverflow")
     nonisolated static let configuration = Logger(subsystem: subsystem, category: "Configuration")
     nonisolated static let launchAtLogin = Logger(subsystem: subsystem, category: "LaunchAtLogin")
     nonisolated static let updates = Logger(subsystem: subsystem, category: "Updates")

@@ -46,14 +46,29 @@ final class MenuBarProfiles {
         }
     }
 
+    /// Whether switching to Expanded also opens macOS's overflow chevron (») next to the notch, and collapsing closes it.
+    var showsHiddenItemsWhenExpanded: Bool {
+        didSet {
+            defaults.set(showsHiddenItemsWhenExpanded, forKey: "showsHiddenItemsWhenExpanded")
+            Logger.profiles.notice("Show hidden items when expanded: \(self.showsHiddenItemsWhenExpanded)")
+            if showsHiddenItemsWhenExpanded {
+                MenuBarOverflow.requestTrust()
+            } else {
+                overflowTask?.cancel()
+            }
+        }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let ownIdentifier = Bundle.main.bundleIdentifier ?? ""
     @ObservationIgnored private var autoCollapseTask: Task<Void, Never>?
+    @ObservationIgnored private var overflowTask: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         current = defaults.string(forKey: "currentMode").flatMap(Mode.init) ?? .expanded
         autoCollapseDelay = defaults.integer(forKey: "autoCollapseDelay")
+        showsHiddenItemsWhenExpanded = defaults.bool(forKey: "showsHiddenItemsWhenExpanded")
         isSeeded = defaults.object(forKey: Self.hiddenKey(.expanded)) != nil
         hidden = Dictionary(uniqueKeysWithValues: Mode.allCases.map { mode in
             (mode, Set(defaults.stringArray(forKey: Self.hiddenKey(mode)) ?? []))
@@ -93,21 +108,46 @@ final class MenuBarProfiles {
         if mode == current { apply() }
     }
 
-    func activate(_ mode: Mode) {
+    /// Switches to `mode`. With `autoCollapse` false, Expanded stays until the user switches back.
+    func activate(_ mode: Mode, autoCollapse: Bool = true) {
         current = mode
         save()
         apply()
-        scheduleAutoCollapse()
+        updateOverflow()
+        if autoCollapse {
+            scheduleAutoCollapse()
+        } else {
+            cancelAutoCollapse()
+            Logger.profiles.notice("\(mode.title, privacy: .public) without auto-collapse")
+        }
     }
 
-    func toggle() {
-        activate(current.toggled)
+    func toggle(autoCollapse: Bool = true) {
+        activate(current.toggled, autoCollapse: autoCollapse)
+    }
+
+    /// Opens the overflow chevron once the expanded icons have laid out, or closes it when collapsing.
+    private func updateOverflow() {
+        overflowTask?.cancel()
+        overflowTask = nil
+        guard showsHiddenItemsWhenExpanded else { return }
+        let mode = current
+        overflowTask = Task {
+            switch mode {
+            case .expanded: await MenuBarOverflow.showHiddenItems()
+            case .collapsed: await MenuBarOverflow.hideHiddenItems()
+            }
+        }
+    }
+
+    private func cancelAutoCollapse() {
+        autoCollapseTask?.cancel()
+        autoCollapseTask = nil
     }
 
     /// Restarts the countdown back to Collapsed while expanded, and cancels it otherwise.
     private func scheduleAutoCollapse() {
-        autoCollapseTask?.cancel()
-        autoCollapseTask = nil
+        cancelAutoCollapse()
         guard current == .expanded, autoCollapseDelay > 0 else { return }
         let delay = autoCollapseDelay
         autoCollapseTask = Task { [weak self] in
