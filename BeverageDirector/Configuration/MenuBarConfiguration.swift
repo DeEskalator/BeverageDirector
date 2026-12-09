@@ -3,30 +3,28 @@
 //  BeverageDirector
 //
 
-import CoreTransferable
 import Foundation
-import UniformTypeIdentifiers
-
-extension UTType {
-    /// `.bdconfig`, declared under `UTExportedTypeDeclarations` in Info.plist.
-    nonisolated static let menuBarConfiguration = UTType(exportedAs: "net.dog-cow.BeverageDirector.configuration", conformingTo: .json)
-}
 
 /// Everything needed to recreate both states on another Mac, stored as readable JSON in a `.bdconfig` file.
-nonisolated struct MenuBarConfiguration: Codable, Transferable {
-    var version = 1
+nonisolated struct MenuBarConfiguration: Codable {
+    /// 2 added system items (`system.WiFi`, …) to the hidden lists. Version 1 files leave them as they are.
+    static let currentVersion = 2
+
+    var version = currentVersion
     /// `"collapsed"` or `"expanded"`.
     var activeState: String
+    /// Bundle identifiers, ad-hoc binary URLs and `system.<module>` identifiers.
     var hiddenWhenCollapsed: [String]
     var hiddenWhenExpanded: [String]
+    /// System items set to "Always Show" rather than "Show When Active". Missing in files from before that choice,
+    /// which then leave it as it is.
+    var alwaysShownWhenCollapsed: [String]?
+    var alwaysShownWhenExpanded: [String]?
 
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(contentType: .menuBarConfiguration) { configuration in
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            return try encoder.encode(configuration)
-        } importing: { data in
-            try JSONDecoder().decode(MenuBarConfiguration.self, from: data)
-        }
+    /// Readable JSON with stable key order, so files diff nicely.
+    func jsonData() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
     }
 }

@@ -28,14 +28,31 @@ final class MenuBarProfiles {
         }
 
         var toggled: Mode { self == .expanded ? .collapsed : .expanded }
+
+        /// Left to right in the Icons tab.
+        static let columnOrder: [Mode] = [.collapsed, .expanded]
     }
 
     private(set) var current: Mode
     private var hidden: [Mode: Set<String>]
+    /// System items set to "Always Show" rather than "Show When Active", per state.
+    /// Only items with that choice (`MenuBarSystemItems.Item.hasShowOptions`) appear here.
+    private var alwaysShown: [Mode: Set<String>]
 
     /// False until both states have been seeded from System Settings. Nothing is applied before that,
     /// so a launch without access to Control Center's settings can't switch every disabled icon back on.
     private(set) var isSeeded: Bool
+
+    /// The choices offered for `autoCollapseDelay`, in seconds; 0 means never.
+    static let autoCollapseDelays = [0, 15, 30, 60, 120, 300, 600, 1800]
+
+    /// Which state to switch to at launch.
+    var startState: StartState {
+        didSet {
+            defaults.set(startState.rawValue, forKey: "startState")
+            Logger.profiles.notice("Start state: \(self.startState.rawValue, privacy: .public)")
+        }
+    }
 
     /// Seconds after switching to Expanded before going back to Collapsed on its own; 0 means never.
     var autoCollapseDelay: Int {
@@ -50,28 +67,37 @@ final class MenuBarProfiles {
     var showsHiddenItemsWhenExpanded: Bool {
         didSet {
             defaults.set(showsHiddenItemsWhenExpanded, forKey: "showsHiddenItemsWhenExpanded")
-            Logger.profiles.notice("Show hidden items when expanded: \(self.showsHiddenItemsWhenExpanded)")
-            if showsHiddenItemsWhenExpanded {
+            Logger.profiles.notice("Show all menu bar items when expanded: \(self.showsHiddenItemsWhenExpanded)")
+            if showsHiddenItemsWhenExpanded, appliesChanges {
                 MenuBarOverflow.requestTrust()
-            } else {
+            } else if !showsHiddenItemsWhenExpanded {
                 overflowTask?.cancel()
             }
         }
     }
 
     @ObservationIgnored private let defaults: UserDefaults
+    /// False for previews: edits stay in memory and `defaults`, and nothing reaches the real menu bar.
+    @ObservationIgnored private let appliesChanges: Bool
     @ObservationIgnored private let ownIdentifier = Bundle.main.bundleIdentifier ?? ""
     @ObservationIgnored private var autoCollapseTask: Task<Void, Never>?
     @ObservationIgnored private var overflowTask: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, appliesChanges: Bool = true) {
         self.defaults = defaults
-        current = defaults.string(forKey: "currentMode").flatMap(Mode.init) ?? .expanded
+        self.appliesChanges = appliesChanges
+        let startState = defaults.string(forKey: "startState").flatMap(StartState.init) ?? .lastUsed
+        self.startState = startState
+        current = startState.mode ?? defaults.string(forKey: "currentMode").flatMap(Mode.init) ?? .expanded
         autoCollapseDelay = defaults.integer(forKey: "autoCollapseDelay")
-        showsHiddenItemsWhenExpanded = defaults.bool(forKey: "showsHiddenItemsWhenExpanded")
+        // On unless the user turned it off.
+        showsHiddenItemsWhenExpanded = defaults.object(forKey: "showsHiddenItemsWhenExpanded") as? Bool ?? true
         isSeeded = defaults.object(forKey: Self.hiddenKey(.expanded)) != nil
         hidden = Dictionary(uniqueKeysWithValues: Mode.allCases.map { mode in
             (mode, Set(defaults.stringArray(forKey: Self.hiddenKey(mode)) ?? []))
+        })
+        alwaysShown = Dictionary(uniqueKeysWithValues: Mode.allCases.map { mode in
+            (mode, Set(defaults.stringArray(forKey: Self.alwaysShownKey(mode)) ?? []))
         })
         seedIfNeeded()
         scheduleAutoCollapse()
@@ -79,19 +105,93 @@ final class MenuBarProfiles {
 
     /// Starts both states from whatever System Settings currently has, so nothing changes until the user edits.
     func seedIfNeeded() {
-        guard !isSeeded else { return }
-        guard let disallowed = MenuBarAllowList.disallowedIdentifiers() else {
-            Logger.profiles.error("Can't seed yet, System Settings unreadable")
-            return
+        if !isSeeded {
+            guard let disallowed = MenuBarAllowList.disallowedIdentifiers() else {
+                Logger.profiles.error("Can't seed yet, System Settings unreadable")
+                return
+            }
+            hidden = [.expanded: disallowed, .collapsed: disallowed]
+            isSeeded = true
+            save()
+            Logger.profiles.notice("Seeded with \(disallowed.count) hidden app(s)")
         }
-        hidden = [.expanded: disallowed, .collapsed: disallowed]
-        isSeeded = true
+        seedSystemItemsIfNeeded()
+        seedAlwaysShownIfNeeded()
+    }
+
+    /// Starts both states with System Settings' "Always Show" choices, once.
+    private func seedAlwaysShownIfNeeded() {
+        // A flag rather than the lists' keys, because `save()` writes those as soon as anything changes.
+        guard isSeeded, !defaults.bool(forKey: Self.seededAlwaysShownKey) else { return }
+        let always = MenuBarSystemItems.alwaysShownIdentifiers()
+        alwaysShown = [.collapsed: always, .expanded: always]
+        defaults.set(true, forKey: Self.seededAlwaysShownKey)
         save()
-        Logger.profiles.notice("Seeded with \(disallowed.count) hidden app(s)")
+        Logger.profiles.notice("Seeded Always Show: \(always.sorted().joined(separator: ", "), privacy: .public)")
+    }
+
+    /// Adds each system item to both states once, as System Settings has it. Without this, setups from before an item
+    /// was supported would treat it as visible and switch it on.
+    private func seedSystemItemsIfNeeded() {
+        guard isSeeded else { return }
+        let seeded = seededSystemItemIDs
+        let new = MenuBarSystemItems.all.map(\.id).filter { !seeded.contains($0) }
+        guard !new.isEmpty else { return }
+        let hiddenItems = MenuBarSystemItems.hiddenIdentifiers().intersection(new)
+        for mode in Mode.allCases {
+            hidden[mode, default: []].formUnion(hiddenItems)
+        }
+        markSystemItemsSeeded()
+        save()
+        Logger.profiles.notice("Seeded system items \(new.joined(separator: ", "), privacy: .public); hidden: \(hiddenItems.sorted().joined(separator: ", "), privacy: .public)")
+    }
+
+    private static let seededSystemItemIDsKey = "seededSystemItemIDs"
+
+    private var seededSystemItemIDs: Set<String> {
+        if let ids = defaults.stringArray(forKey: Self.seededSystemItemIDsKey) {
+            return Set(ids)
+        }
+        // Development builds stored a single flag for the first ten items.
+        guard defaults.bool(forKey: "seededSystemItems") else { return [] }
+        return Set(["WiFi", "Bluetooth", "Battery", "AirDrop", "FocusModes", "ScreenMirroring", "Display", "Sound", "NowPlaying", "KeyboardBrightness"]
+            .map { MenuBarSystemItems.idPrefix + $0 })
+    }
+
+    private func markSystemItemsSeeded() {
+        defaults.set(MenuBarSystemItems.all.map(\.id), forKey: Self.seededSystemItemIDsKey)
+        defaults.removeObject(forKey: "seededSystemItems")
     }
 
     func isVisible(_ id: String, in mode: Mode) -> Bool {
         !hidden[mode, default: []].contains(id)
+    }
+
+    /// For bindings: `$profiles[isVisible: id, in: mode]`.
+    subscript(isVisible id: String, in mode: Mode) -> Bool {
+        get { isVisible(id, in: mode) }
+        set { setVisible(newValue, for: [id], in: mode) }
+    }
+
+    func isAlwaysShown(_ id: String, in mode: Mode) -> Bool {
+        alwaysShown[mode, default: []].contains(id)
+    }
+
+    /// "Always Show" rather than "Show When Active" for a system item in one state.
+    func setAlwaysShown(_ always: Bool, for id: String, in mode: Mode) {
+        if always {
+            alwaysShown[mode, default: []].insert(id)
+        } else {
+            alwaysShown[mode, default: []].remove(id)
+        }
+        save()
+        if mode == current { apply() }
+    }
+
+    /// For bindings: `$profiles[isAlwaysShown: id, in: mode]`.
+    subscript(isAlwaysShown id: String, in mode: Mode) -> Bool {
+        get { isAlwaysShown(id, in: mode) }
+        set { setAlwaysShown(newValue, for: id, in: mode) }
     }
 
     func hiddenCount(in mode: Mode, among ids: some Sequence<String>) -> Int {
@@ -130,7 +230,7 @@ final class MenuBarProfiles {
     private func updateOverflow() {
         overflowTask?.cancel()
         overflowTask = nil
-        guard showsHiddenItemsWhenExpanded else { return }
+        guard showsHiddenItemsWhenExpanded, appliesChanges else { return }
         let mode = current
         overflowTask = Task {
             switch mode {
@@ -176,16 +276,34 @@ final class MenuBarProfiles {
         MenuBarConfiguration(
             activeState: current.rawValue,
             hiddenWhenCollapsed: hidden[.collapsed, default: []].sorted(),
-            hiddenWhenExpanded: hidden[.expanded, default: []].sorted()
+            hiddenWhenExpanded: hidden[.expanded, default: []].sorted(),
+            alwaysShownWhenCollapsed: alwaysShown[.collapsed, default: []].sorted(),
+            alwaysShownWhenExpanded: alwaysShown[.expanded, default: []].sorted()
         )
     }
 
     /// Replaces both states with the file's contents and applies the active one right away.
     func load(_ configuration: MenuBarConfiguration) throws {
-        guard configuration.version <= 1 else { throw ConfigurationError.unsupportedVersion(configuration.version) }
+        guard configuration.version <= MenuBarConfiguration.currentVersion else { throw ConfigurationError.unsupportedVersion(configuration.version) }
         guard let mode = Mode(rawValue: configuration.activeState) else { throw ConfigurationError.unknownState(configuration.activeState) }
-        hidden = [.collapsed: Set(configuration.hiddenWhenCollapsed), .expanded: Set(configuration.hiddenWhenExpanded)]
+        var loaded: [Mode: Set<String>] = [.collapsed: Set(configuration.hiddenWhenCollapsed), .expanded: Set(configuration.hiddenWhenExpanded)]
+        if configuration.version < 2 {
+            // Older files don't know system items, so keep what each state has for them now.
+            seedIfNeeded()
+            let fallback = MenuBarSystemItems.hiddenIdentifiers()
+            for mode in Mode.allCases {
+                let current = isSeeded ? hidden[mode, default: []].filter(MenuBarSystemItems.isSystemItem) : fallback
+                loaded[mode, default: []].formUnion(current)
+            }
+        }
+        hidden = loaded
+        // Files from before the "Always Show" choice keep the current one.
+        if let collapsed = configuration.alwaysShownWhenCollapsed, let expanded = configuration.alwaysShownWhenExpanded {
+            alwaysShown = [.collapsed: Set(collapsed), .expanded: Set(expanded)]
+            defaults.set(true, forKey: Self.seededAlwaysShownKey)
+        }
         isSeeded = true
+        markSystemItemsSeeded()
         Logger.profiles.notice("Loaded configuration: \(mode.title, privacy: .public) active, \(configuration.hiddenWhenCollapsed.count) hidden collapsed, \(configuration.hiddenWhenExpanded.count) hidden expanded")
         activate(mode)
     }
@@ -194,10 +312,20 @@ final class MenuBarProfiles {
     func apply() {
         seedIfNeeded()
         guard isSeeded else { return }
+        guard appliesChanges else {
+            Logger.profiles.debug("Not applying \(self.current.title, privacy: .public): preview")
+            return
+        }
         Logger.profiles.info("Applying \(self.current.title, privacy: .public)")
         let hiddenNow = hidden[current, default: []]
+        let alwaysShownNow = alwaysShown[current, default: []]
         MenuBarAllowList.setAllowed { id in
             id == ownIdentifier || !hiddenNow.contains(id)
+        }
+        MenuBarSystemItems.setShown { id in
+            !hiddenNow.contains(id)
+        } alwaysShow: { id in
+            alwaysShownNow.contains(id)
         }
     }
 
@@ -206,10 +334,17 @@ final class MenuBarProfiles {
         guard isSeeded else { return }
         for mode in Mode.allCases {
             defaults.set(hidden[mode, default: []].sorted(), forKey: Self.hiddenKey(mode))
+            defaults.set(alwaysShown[mode, default: []].sorted(), forKey: Self.alwaysShownKey(mode))
         }
     }
 
     private static func hiddenKey(_ mode: Mode) -> String {
         "hiddenApps.\(mode.rawValue)"
+    }
+
+    private static let seededAlwaysShownKey = "seededAlwaysShown"
+
+    private static func alwaysShownKey(_ mode: Mode) -> String {
+        "alwaysShownSystemItems.\(mode.rawValue)"
     }
 }

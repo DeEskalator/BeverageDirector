@@ -5,31 +5,19 @@
 
 import SwiftUI
 
-/// Published by the settings window, which owns the save and open panels.
-struct ConfigurationFileActions {
-    let save: () -> Void
-    let open: () -> Void
-}
-
-extension FocusedValues {
-    @Entry var configurationFileActions: ConfigurationFileActions?
-}
-
-/// File menu items; disabled unless the settings window is the focused scene.
+/// File menu items. The menu bar only exists while the Settings window is open, so they're always available.
 struct ConfigurationCommands: Commands {
-    @FocusedValue(\.configurationFileActions) private var actions
+    let transfer: ConfigurationTransfer
 
     var body: some Commands {
         // Not `replacing:`, which would drop the system's Close (⌘W) along with it.
         CommandGroup(after: .saveItem) {
-            Button("Save Configuration to File…") { actions?.save() }
+            Button("Save Configuration to File…", action: transfer.export)
                 .keyboardShortcut("s")
-                .disabled(actions == nil)
         }
         CommandGroup(replacing: .importExport) {
-            Button("Import Configuration…") { actions?.open() }
+            Button("Import Configuration…", action: transfer.importConfiguration)
                 .keyboardShortcut("o")
-                .disabled(actions == nil)
         }
     }
 }

@@ -27,7 +27,8 @@ enum SandboxedDefaultsImport {
                 return
             }
             // The old values win: anything already here was written by a launch that couldn't see them.
-            for (key, value) in old {
+            // The bookmark to Control Center's folder only mattered inside the sandbox.
+            for (key, value) in old where key != "controlCenterContainerBookmark" {
                 defaults.set(value, forKey: key)
             }
             defaults.set(true, forKey: doneKey)
