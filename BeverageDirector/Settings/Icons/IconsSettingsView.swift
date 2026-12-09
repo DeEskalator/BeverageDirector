@@ -35,6 +35,13 @@ struct IconsSettingsView: View {
             minHeight: Self.minimumSize.height, idealHeight: Self.idealSize.height, maxHeight: .infinity
         )
         .task { reload() }
+        // Apps get installed and uninstalled while BeverageDirector is in the background, and the Settings window
+        // stays alive once opened, so read the list again whenever we come back.
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                reload()
+            }
+        }
     }
 
     private func reload() {

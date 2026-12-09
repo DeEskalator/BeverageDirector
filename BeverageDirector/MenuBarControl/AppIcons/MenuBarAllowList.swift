@@ -80,11 +80,19 @@ enum MenuBarAllowList {
         return nil
     }
 
+    /// Where a tracked app lives, or `nil` once it's uninstalled, like System Settings, which leaves those out.
     private static func applicationURL(for key: [String: Any], id: String) -> URL? {
         if key["bundle"] != nil {
-            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+            // Launch Services can still return an app's old location for a while after it's deleted, and it keeps
+            // returning apps that sit in the Trash.
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+            guard FileManager.default.fileExists(atPath: url.path), !isInTrash(url) else {
+                Logger.allowList.info("Skipping \(id, privacy: .public): \(url.path, privacy: .public) is gone or in the Trash")
+                return nil
+            }
+            return url
         }
-        guard let url = URL(string: id), FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard let url = URL(string: id), FileManager.default.fileExists(atPath: url.path), !isInTrash(url) else { return nil }
         // Prefer the enclosing .app so the row gets a proper name and icon.
         var candidate = url
         while candidate.pathComponents.count > 1 {
@@ -92,6 +100,11 @@ enum MenuBarAllowList {
             candidate.deleteLastPathComponent()
         }
         return url
+    }
+
+    /// The user's Trash, or the `.Trashes` folder an external volume keeps.
+    private static func isInTrash(_ url: URL) -> Bool {
+        url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
     }
 
     private static func displayName(of url: URL) -> String {
