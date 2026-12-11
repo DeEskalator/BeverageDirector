@@ -9,3 +9,6 @@ xcuserdata/
 DerivedData/
 build/
 *.xcarchive
+
+# Personal instructions for Claude Code
+CLAUDE.md
