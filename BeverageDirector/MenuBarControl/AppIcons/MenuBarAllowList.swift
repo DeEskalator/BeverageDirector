@@ -14,6 +14,7 @@ import os
 /// - MenuBarAgent (`MenuBarClientCore.TrackedApplicationsPreferences`) KVO-observes that suite. Writing through the
 ///   container-aware CFPreferences SPI hits the same cfprefsd domain, so changes apply immediately.
 ///   A plain `defaults write <path>` lands in a different domain and is only picked up after MenuBarAgent restarts.
+/// - macOS protects the group container even from apps outside the App Sandbox; see `MenuBarAllowList+Access.swift`.
 enum MenuBarAllowList {
     struct App: Identifiable, Hashable {
         /// Bundle identifier, or the file URL string for ad-hoc binaries.
@@ -120,8 +121,8 @@ enum MenuBarAllowList {
     private typealias SetAppValue = @convention(c) (CFString, CFPropertyList?, CFString, CFString) -> Void
     private typealias AppSynchronize = @convention(c) (CFString, CFString) -> DarwinBoolean
 
-    /// Control Center's group container, which holds the switches. Not sandboxed, BeverageDirector needs no grant to use it.
-    private static let containerURL = URL.userHomeDirectory.appending(path: "Library/Group Containers/group.com.apple.controlcenter", directoryHint: .isDirectory)
+    /// Control Center's group container, which holds the switches. Reading it needs the user's grant, even outside the sandbox.
+    static let containerURL = URL.userHomeDirectory.appending(path: "Library/Group Containers/group.com.apple.controlcenter", directoryHint: .isDirectory)
 
     private static let suite = "group.com.apple.controlcenter" as CFString
     private static let key = "trackedApplications" as CFString
@@ -137,7 +138,13 @@ enum MenuBarAllowList {
         return unsafeBitCast(pointer, to: type)
     }
 
+    /// Whether the switches can be read right now, that is, whether access to Control Center's folder was granted.
+    static var isReadable: Bool {
+        read() != nil
+    }
+
     private static func read() -> [[String: Any]]? {
+        restoreAccess()
         guard let copy = symbol("_CFPreferencesCopyAppValueWithContainer", as: CopyAppValue.self) else { return nil }
         guard let data = copy(key, suite, container)?.takeRetainedValue() as? Data else {
             Logger.allowList.error("Could not read \(key as String, privacy: .public) from \(container as String, privacy: .public)")

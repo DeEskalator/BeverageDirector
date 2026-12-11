@@ -42,6 +42,12 @@ struct IconsSettingsView: View {
                 reload()
             }
         }
+        // Access can be granted from the General tab while this one stays alive.
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: MenuBarAllowList.accessDidChange) {
+                reload()
+            }
+        }
     }
 
     private func reload() {
