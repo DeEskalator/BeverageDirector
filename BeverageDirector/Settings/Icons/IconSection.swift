@@ -18,7 +18,7 @@ nonisolated enum IconSection: String, CaseIterable, Identifiable {
         }
     }
 
-    var systemImage: String {
+    var symbol: MenuBarSystemItems.Symbol {
         switch self {
         case .systemItems: "switch.2"
         case .apps: "macwindow"

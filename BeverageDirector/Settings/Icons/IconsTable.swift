@@ -12,6 +12,7 @@ struct IconsTable: View {
     let apps: [MenuBarAllowList.App]
 
     @Environment(MenuBarProfiles.self) private var profiles
+    @Environment(LiveActivityManager.self) private var liveActivities
     @AppStorage(IconsScope.storageKey) private var scope = IconsScope.all
     @State private var searchText = ""
     @State private var selection = Set<IconTableRow.ID>()
@@ -37,12 +38,14 @@ struct IconsTable: View {
                 TableColumn("Name", value: \.name, comparator: .localizedStandard) { row in
                     switch row {
                     case .section(let section, _):
-                        IconSectionLabel(section: section)
+                        IconSectionLabel(title: section.title, symbol: section.symbol, color: section.color)
                     case .item(let item):
                         IconRowLabel(row: item, isInSection: scope.isSectioned)
                             .opacity(scope.includes(item.id, in: profiles) ? 1 : 0.4)
                     }
                 }
+                // Takes the width the fixed columns leave, so there is nothing to drag.
+                .disabledCustomizationBehavior(.resize)
                 TableColumn("Collapsed", value: \.collapsedRank) { row in
                     if let item = row.item {
                         Toggle("Show \(item.name) When Collapsed", isOn: $profiles[isVisible: item.id, in: .collapsed])
@@ -125,9 +128,14 @@ struct IconsTable: View {
         .onChange(of: scope, captureScopeMatches)
     }
 
+    /// The App Protection Override icon only exists while the Live Activities tab is set to show it.
+    private var systemItems: [MenuBarSystemItems.Item] {
+        MenuBarSystemItems.all + (LiveActivityManager.isSupported && liveActivities.indicator == .menuBarIcon ? [MenuBarSystemItems.protectionOverrideIcon] : [])
+    }
+
     /// The items that pass scope and search, sorted; never section rows.
     private var rows: [IconTableRow] {
-        IconRow.rows(apps: apps, profiles: profiles, snapshot: sortSnapshot)
+        IconRow.rows(systemItems: systemItems, apps: apps, profiles: profiles, snapshot: sortSnapshot)
             .filter { (scopeMatches.contains($0.id) || scope.includes($0.id, in: profiles)) && $0.matches(searchText) }
             .map(IconTableRow.item)
             .sorted(using: sortOrder + Self.defaultSortOrder)
@@ -154,14 +162,14 @@ struct IconsTable: View {
     }
 
     private func captureSortSnapshot() {
-        let ids = MenuBarSystemItems.all.map(\.id) + apps.map(\.id)
+        let ids = systemItems.map(\.id) + apps.map(\.id)
         sortSnapshot = Dictionary(uniqueKeysWithValues: ids.map { id in
             (id, IconRow.Visibility(collapsed: profiles.isVisible(id, in: .collapsed), expanded: profiles.isVisible(id, in: .expanded)))
         })
     }
 
     private func captureScopeMatches() {
-        let ids = MenuBarSystemItems.all.map(\.id) + apps.map(\.id)
+        let ids = systemItems.map(\.id) + apps.map(\.id)
         scopeMatches = Set(ids.filter { scope.includes($0, in: profiles) })
     }
 }

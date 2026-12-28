@@ -28,7 +28,7 @@ enum MenuBarAllowList {
     static func installedApps() -> [App]? {
         guard let entries = read() else { return nil }
         let apps = pairs(of: entries).compactMap { key, value -> App? in
-            guard let id = identifier(of: key), let url = applicationURL(for: key, id: id) else { return nil }
+            guard let id = identifier(of: key), id != protectionOverrideIconIdentifier, let url = applicationURL(for: key, id: id) else { return nil }
             return App(id: id, name: displayName(of: url), url: url, isAllowed: value["isAllowed"] as? Bool ?? true)
         }
         Logger.allowList.info("\(entries.count / 2) tracked, \(apps.count) installed")
@@ -48,7 +48,7 @@ enum MenuBarAllowList {
         guard var entries = read() else { return }
         var changes: [String] = []
         for index in stride(from: 0, to: entries.count - 1, by: 2) {
-            guard let id = identifier(of: entries[index]) else { continue }
+            guard let id = identifier(of: entries[index]), id != protectionOverrideIconIdentifier else { continue }
             let allowed = isAllowed(id)
             if entries[index + 1]["isAllowed"] as? Bool != allowed {
                 entries[index + 1]["isAllowed"] = allowed
@@ -61,6 +61,42 @@ enum MenuBarAllowList {
         }
         Logger.allowList.notice("Writing \(changes.count) change(s): \(changes.joined(separator: " "), privacy: .public)")
         write(entries)
+    }
+
+    // MARK: - App Protection Override icon
+
+    /// Owns the menu bar icon macOS shows while an app uses App Protection Override with its Live Activity hidden.
+    /// `ProtectionOverrideIcon` decides about it, so it's neither listed nor changed with the states.
+    static let protectionOverrideIconIdentifier = "com.apple.accessibility.AXVisualSupportAgent"
+
+    static var isProtectionOverrideIconAllowed: Bool? {
+        guard let entries = read() else { return nil }
+        let values = pairs(of: entries).filter { identifier(of: $0.0) == protectionOverrideIconIdentifier }.map(\.1)
+        // MenuBarAgent allows icons it has no entry for.
+        return values.allSatisfy { $0["isAllowed"] as? Bool ?? true }
+    }
+
+    /// Returns `false` when the settings can't be read or written.
+    @discardableResult
+    static func setProtectionOverrideIconAllowed(_ allowed: Bool) -> Bool {
+        guard var entries = read() else { return false }
+        var changed = false
+        var found = false
+        for index in stride(from: 0, to: entries.count - 1, by: 2) where identifier(of: entries[index]) == protectionOverrideIconIdentifier {
+            found = true
+            guard entries[index + 1]["isAllowed"] as? Bool != allowed else { continue }
+            entries[index + 1]["isAllowed"] = allowed
+            changed = true
+        }
+        if !found {
+            // MenuBarAgent may not have tracked the icon yet. This is the shape it writes itself.
+            let key: [String: Any] = ["bundle": ["_0": protectionOverrideIconIdentifier]]
+            entries.insert(contentsOf: [key, ["isAllowed": allowed, "location": key, "menuItemLocations": [key]]], at: 0)
+            changed = true
+        }
+        guard changed else { return true }
+        Logger.liveActivities.notice("App Protection Override icon allowed: \(allowed)")
+        return write(entries)
     }
 
     // MARK: - Entry decoding
@@ -125,7 +161,7 @@ enum MenuBarAllowList {
     static let containerURL = URL.userHomeDirectory.appending(path: "Library/Group Containers/group.com.apple.controlcenter", directoryHint: .isDirectory)
 
     private static let suite = "group.com.apple.controlcenter" as CFString
-    private static let key = "trackedApplications" as CFString
+    private static let key = "trackedApplications"
     private static let container = containerURL.path as CFString
 
     private static let coreFoundation = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_NOW)
@@ -144,34 +180,49 @@ enum MenuBarAllowList {
     }
 
     private static func read() -> [[String: Any]]? {
+        guard let value = propertyList(forKey: key) else { return nil }
+        guard let entries = value as? [[String: Any]] else {
+            Logger.allowList.error("Unexpected root type for \(key, privacy: .public)")
+            return nil
+        }
+        return entries
+    }
+
+    @discardableResult
+    private static func write(_ entries: [[String: Any]]) -> Bool {
+        setPropertyList(entries, forKey: key)
+    }
+
+    /// Decodes one of the suite's values, which are property lists stored as data. `nil` when it can't be read.
+    static func propertyList(forKey key: String) -> Any? {
         restoreAccess()
         guard let copy = symbol("_CFPreferencesCopyAppValueWithContainer", as: CopyAppValue.self) else { return nil }
-        guard let data = copy(key, suite, container)?.takeRetainedValue() as? Data else {
-            Logger.allowList.error("Could not read \(key as String, privacy: .public) from \(container as String, privacy: .public)")
+        guard let data = copy(key as CFString, suite, container)?.takeRetainedValue() as? Data else {
+            Logger.allowList.error("Could not read \(key, privacy: .public) from \(container as String, privacy: .public)")
             return nil
         }
         do {
-            guard let entries = try PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] else {
-                Logger.allowList.error("Unexpected root type in \(data.count) bytes")
-                return nil
-            }
-            return entries
+            return try PropertyListSerialization.propertyList(from: data, format: nil)
         } catch {
-            Logger.allowList.error("Decode failed: \(String(describing: error), privacy: .public)")
+            Logger.allowList.error("Decoding \(key, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             return nil
         }
     }
 
-    private static func write(_ entries: [[String: Any]]) {
+    /// Encodes and writes one of the suite's values, and tells MenuBarAgent about it.
+    static func setPropertyList(_ value: Any, forKey key: String) -> Bool {
         guard let set = symbol("_CFPreferencesSetAppValueWithContainer", as: SetAppValue.self),
-              let synchronize = symbol("_CFPreferencesAppSynchronizeWithContainer", as: AppSynchronize.self) else { return }
+              let synchronize = symbol("_CFPreferencesAppSynchronizeWithContainer", as: AppSynchronize.self) else { return false }
         do {
-            let data = try PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0)
-            set(key, data as CFData, suite, container)
-            Logger.allowList.info("Wrote \(data.count) bytes, synchronize: \(synchronize(suite, container).boolValue)")
+            let data = try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
+            set(key as CFString, data as CFData, suite, container)
+            let synchronized = synchronize(suite, container).boolValue
+            Logger.allowList.info("Wrote \(data.count) bytes to \(key, privacy: .public), synchronize: \(synchronized)")
             postValuesChanged(in: suite as String)
+            return synchronized
         } catch {
-            Logger.allowList.error("Encode failed: \(String(describing: error), privacy: .public)")
+            Logger.allowList.error("Encoding \(key, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            return false
         }
     }
 

@@ -29,6 +29,16 @@ Classic menu bar managers work by moving or covering other apps' menu bar window
 
 BeverageDirector doesn't fight the system and doesn't try to reorder the icons. It flips the same **System Settings › Menu Bar › Allow in the Menu Bar** switches you could flip by hand, just a whole set at a time and instantly. MenuBarAgent does the actual hiding, so icons appear and disappear exactly as if you had toggled them in System Settings.
 
+### Live Activities
+
+On macOS 27.3 or later, Settings › **Live Activities** decides which ones reach your menu bar:
+
+- **App Protection Override**: choose what shows while an app controls your Mac or monitors its input: the Live Activity, just the small menu bar icon, or nothing. Uncheck single apps to keep only those quiet, and hide new ones automatically. The menu bar icon gets its own row under System Items in the Icons tab, so it can differ between Collapsed and Expanded.
+- **Mac apps**: turn off Now Playing, Shortcuts, and others. Takes effect with the app's next Live Activity.
+- **iPhone**: turn off all Live Activities from your iPhone, or only those of single apps.
+
+App Protection Override stays the way macOS has it until you change something there.
+
 ## Using it
 
 | Action                               | Result                                                                                   |

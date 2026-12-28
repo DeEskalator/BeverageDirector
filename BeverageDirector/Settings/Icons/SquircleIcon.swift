@@ -3,12 +3,14 @@
 //  BeverageDirector
 //
 
+import AppKit
 import SwiftUI
 
 /// A white SF Symbol on a colored, continuously rounded square, like the icons in System Settings' sidebar.
 struct SquircleIcon: View {
-    let systemName: String
+    let symbol: MenuBarSystemItems.Symbol
     let color: Color
+    var symbolColor = Color.white
     var size: CGFloat = 20
 
     var body: some View {
@@ -16,9 +18,9 @@ struct SquircleIcon: View {
             .fill(color.gradient)
             .frame(width: size, height: size)
             .overlay {
-                Image(systemName: systemName)
+                SystemItemIcon(symbol: symbol, configuration: NSImage.SymbolConfiguration(pointSize: size * 0.55, weight: .semibold))
                     .font(.system(size: size * 0.55, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(symbolColor)
             }
             .accessibilityHidden(true)
     }
@@ -26,10 +28,10 @@ struct SquircleIcon: View {
 
 #Preview {
     HStack {
-        SquircleIcon(systemName: "switch.2", color: .gray)
-        SquircleIcon(systemName: "macwindow", color: .blue)
-        SquircleIcon(systemName: "switch.2", color: .gray, size: 40)
-        SquircleIcon(systemName: "macwindow", color: .blue, size: 40)
+        SquircleIcon(symbol: "switch.2", color: .gray)
+        SquircleIcon(symbol: "macwindow", color: .blue)
+        SquircleIcon(symbol: "switch.2", color: .gray, size: 40)
+        SquircleIcon(symbol: "macwindow", color: .blue, size: 40)
     }
     .scenePadding()
 }

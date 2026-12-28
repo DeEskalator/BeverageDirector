@@ -16,7 +16,7 @@ extension MenuBarAllowList {
     static let accessDidChange = Notification.Name("MenuBarAllowListAccessDidChange")
 
     /// Not `controlCenterContainerBookmark`, the sandboxed builds' key, which `SandboxedDefaultsImport` skips.
-    private static let bookmarkKey = "controlCenterAccessBookmark"
+    private static let bookmark = SecurityScopedBookmark(key: "controlCenterAccessBookmark")
 
     /// Keeps the access the open panel gave for `url` and stores it for later launches.
     /// Returns `false` when `url` is neither Control Center's folder nor one that contains it.
@@ -30,7 +30,7 @@ extension MenuBarAllowList {
             return false
         }
         Logger.allowList.notice("startAccessing: \(url.startAccessingSecurityScopedResource())")
-        storeBookmark(for: url)
+        bookmark.store(url)
         Logger.allowList.notice("Readable after granting: \(isReadable)")
         NotificationCenter.default.post(name: accessDidChange, object: nil)
         return true
@@ -41,32 +41,7 @@ extension MenuBarAllowList {
         _ = restoredAccess
     }
 
-    private static let restoredAccess: Void = {
-        guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else {
-            Logger.allowList.notice("No stored bookmark for Control Center's folder")
-            return
-        }
-        do {
-            var isStale = false
-            let url = try URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale)
-            Logger.allowList.notice("Resolved bookmark to \(url.path, privacy: .public), stale: \(isStale), startAccessing: \(url.startAccessingSecurityScopedResource())")
-            if isStale {
-                storeBookmark(for: url)
-            }
-        } catch {
-            Logger.allowList.error("Resolving bookmark failed: \(String(describing: error), privacy: .public)")
-        }
-    }()
-
-    private static func storeBookmark(for url: URL) {
-        do {
-            let bookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
-            UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
-            Logger.allowList.notice("Saved security-scoped bookmark (\(bookmark.count) bytes)")
-        } catch {
-            Logger.allowList.error("Creating bookmark failed: \(String(describing: error), privacy: .public)")
-        }
-    }
+    private static let restoredAccess: Void = bookmark.restore()
 }
 
 extension View {

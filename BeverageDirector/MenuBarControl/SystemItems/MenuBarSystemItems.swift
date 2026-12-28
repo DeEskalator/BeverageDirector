@@ -48,27 +48,40 @@ enum MenuBarSystemItems {
         case siri
         case menuExtra(bundleIdentifier: String, path: String)
         case textInputMenu
+        case protectionOverrideIcon
     }
 
     /// An SF Symbol name. Some glyphs System Settings uses (Bluetooth, AirDrop, Now Playing) exist only in Apple's
-    /// private symbol set; those carry a public stand-in for when the private one can't be loaded.
-    struct Symbol: Hashable, ExpressibleByStringLiteral {
+    /// private symbol set, or only inside the app that shows the item; those carry a public stand-in for when the
+    /// original can't be loaded.
+    nonisolated struct Symbol: Hashable, ExpressibleByStringLiteral {
         let name: String
-        /// Set for private symbols only.
+        /// Set for symbols that aren't public.
         let fallback: String?
+        /// The app whose resources hold the symbol, if it's not one of the system's.
+        let bundleIdentifier: String?
 
         init(stringLiteral name: String) {
-            self.name = name
-            fallback = nil
+            self.init(name: name, fallback: nil)
         }
 
         static func `private`(_ name: String, fallback: String) -> Symbol {
             Symbol(name: name, fallback: fallback)
         }
 
-        private init(name: String, fallback: String?) {
+        static func inApp(_ bundleIdentifier: String, _ name: String, fallback: String) -> Symbol {
+            Symbol(name: name, fallback: fallback, bundleIdentifier: bundleIdentifier)
+        }
+
+        static let nowPlaying = `private`("apple.nowplaying", fallback: "waveform")
+
+        /// The layer stack with a pointer that macOS shows for App Protection Override.
+        static let protectionOverride = inApp("com.apple.accessibility.AXVisualSupportAgent", "autonomous-control", fallback: "square.stack.3d.up.fill")
+
+        private init(name: String, fallback: String?, bundleIdentifier: String? = nil) {
             self.name = name
             self.fallback = fallback
+            self.bundleIdentifier = bundleIdentifier
         }
     }
 
@@ -85,7 +98,7 @@ enum MenuBarSystemItems {
         module("ScreenMirroring", "Screen Mirroring", "rectangle.on.rectangle", hasShowOptions: true, shownByDefault: true),
         module("Display", "Display", "sun.max.fill", hasShowOptions: true, shownByDefault: true),
         module("Sound", "Sound", "speaker.wave.3.fill", hasShowOptions: true, shownByDefault: true),
-        module("NowPlaying", "Now Playing", .private("apple.nowplaying", fallback: "waveform"), hasShowOptions: true, shownByDefault: true),
+        module("NowPlaying", "Now Playing", .nowPlaying, hasShowOptions: true, shownByDefault: true),
         module("UserSwitcher", "Fast User Switching", "person.crop.circle"),
         item("TextInput", "Text Input", "keyboard", .textInputMenu),
         item("TimeMachine", "Time Machine", "clock.arrow.trianglehead.counterclockwise.rotate.90", .menuExtra(bundleIdentifier: "com.apple.menuextra.TimeMachine", path: "/System/Library/CoreServices/Menu Extras/TimeMachine.menu")),
@@ -93,6 +106,10 @@ enum MenuBarSystemItems {
         item("VPN", "VPN", "network", .menuExtra(bundleIdentifier: "com.apple.menuextra.vpn", path: "/System/Library/CoreServices/Menu Extras/VPN.menu")),
         module("Timer", "Timer", "timer", hasShowOptions: true, shownByDefault: true),
     ]
+
+    /// The icon macOS shows in place of a hidden App Protection Override Live Activity. Not in `all`, because it only
+    /// exists while the user chose it in the Live Activities tab, and `LiveActivityManager` shows and hides it.
+    static let protectionOverrideIcon = item("ProtectionOverride", "App Protection Override", .protectionOverride, .protectionOverrideIcon)
 
     private static func module(_ module: String, _ name: String, _ symbol: Symbol, hasShowOptions: Bool = false, shownByDefault: Bool = false) -> Item {
         item(module, name, symbol, .controlCenterModule(hasShowOptions: hasShowOptions, shownByDefault: shownByDefault))
@@ -139,7 +156,7 @@ enum MenuBarSystemItems {
                 continue
             }
             switch item.kind {
-            case .controlCenterModule:
+            case .controlCenterModule, .protectionOverrideIcon:
                 break
             case .textInputMenu:
                 change += " \(TextInputMenu.setVisible(show))"
@@ -174,6 +191,8 @@ enum MenuBarSystemItems {
             return CoreMenuExtra.isLoaded(bundleIdentifier: bundleIdentifier)
         case .textInputMenu:
             return TextInputMenu.isVisible
+        case .protectionOverrideIcon:
+            return MenuBarAllowList.isProtectionOverrideIconAllowed ?? false
         }
     }
 

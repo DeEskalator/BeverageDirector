@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// Everything needed to recreate both states on another Mac, stored as readable JSON in a `.bdconfig` file.
+/// Everything needed to recreate both states and the Live Activities choices on another Mac, stored as readable JSON in a `.bdconfig` file.
 nonisolated struct MenuBarConfiguration: Codable {
     /// 2 added system items (`system.WiFi`, …) to the hidden lists. Version 1 files leave them as they are.
     static let currentVersion = 2
@@ -20,6 +20,8 @@ nonisolated struct MenuBarConfiguration: Codable {
     /// which then leave it as it is.
     var alwaysShownWhenCollapsed: [String]?
     var alwaysShownWhenExpanded: [String]?
+    /// Missing in files from before the Live Activities tab, which then leave Live Activities as they are.
+    var liveActivities: LiveActivityConfiguration?
 
     /// Readable JSON with stable key order, so files diff nicely.
     func jsonData() throws -> Data {

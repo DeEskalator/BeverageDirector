@@ -8,7 +8,7 @@ import Observation
 import os
 import UniformTypeIdentifiers
 
-/// Exports both states to a `.bdconfig` file and imports one, for the General tab's buttons and the File menu.
+/// Exports both states and the Live Activities choices to a `.bdconfig` file and imports one, for the General tab's buttons and the File menu.
 /// Uses AppKit's panels because the Settings window is AppKit: they attach to it as sheets.
 @Observable
 final class ConfigurationTransfer {
@@ -16,9 +16,11 @@ final class ConfigurationTransfer {
     @ObservationIgnored weak var window: NSWindow?
 
     @ObservationIgnored private let profiles: MenuBarProfiles
+    @ObservationIgnored private let liveActivities: LiveActivityManager
 
-    init(profiles: MenuBarProfiles) {
+    init(profiles: MenuBarProfiles, liveActivities: LiveActivityManager) {
         self.profiles = profiles
+        self.liveActivities = liveActivities
     }
 
     func export() {
@@ -36,7 +38,9 @@ final class ConfigurationTransfer {
         panel.directoryURL = URL.userHomeDirectory.appending(path: "Documents", directoryHint: .isDirectory)
         guard await present(panel) == .OK, let url = panel.url else { return }
         do {
-            try profiles.configuration.jsonData().write(to: url, options: .atomic)
+            var configuration = profiles.configuration
+            configuration.liveActivities = liveActivities.currentConfiguration()
+            try configuration.jsonData().write(to: url, options: .atomic)
             Logger.configuration.notice("Saved to \(url.path, privacy: .public)")
         } catch {
             Logger.configuration.error("Save failed: \(String(describing: error), privacy: .public)")
@@ -51,7 +55,11 @@ final class ConfigurationTransfer {
         guard await present(panel) == .OK, let url = panel.url else { return }
         do {
             let configuration = try JSONDecoder().decode(MenuBarConfiguration.self, from: Data(contentsOf: url))
+            // First, because it throws before changing anything if the file doesn't fit.
             try profiles.load(configuration)
+            if let choices = configuration.liveActivities {
+                liveActivities.load(choices)
+            }
             Logger.configuration.notice("Imported \(url.path, privacy: .public)")
         } catch {
             Logger.configuration.error("Import failed: \(String(describing: error), privacy: .public)")

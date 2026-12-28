@@ -18,6 +18,7 @@ final class SettingsNavigation {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        selectedTab = defaults.string(forKey: SettingsTab.storageKey).flatMap(SettingsTab.init) ?? .general
+        let stored = defaults.string(forKey: SettingsTab.storageKey).flatMap(SettingsTab.init)
+        selectedTab = stored.flatMap { SettingsTab.available.contains($0) ? $0 : nil } ?? .general
     }
 }

@@ -7,7 +7,9 @@ import SwiftUI
 
 /// A section row's squircle icon and bold title.
 struct IconSectionLabel: View {
-    let section: IconSection
+    let title: String
+    let symbol: MenuBarSystemItems.Symbol
+    let color: Color
 
     static let iconSize: CGFloat = 20
     /// Room between the disclosure chevron and the icon.
@@ -19,8 +21,8 @@ struct IconSectionLabel: View {
 
     var body: some View {
         HStack(spacing: IconRowLabel.spacing) {
-            SquircleIcon(systemName: section.systemImage, color: section.color, size: Self.iconSize)
-            Text(section.title)
+            SquircleIcon(symbol: symbol, color: color, size: Self.iconSize)
+            Text(title)
                 .fontWeight(.semibold)
                 .lineLimit(1)
         }

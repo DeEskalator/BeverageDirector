@@ -9,6 +9,9 @@ import SwiftUI
 struct PermissionsSection: View {
     @Environment(\.openURL) private var openURL
 
+    @Environment(LiveActivityManager.self) private var liveActivities
+    @Environment(\.previewPermissions) private var previewPermissions
+
     @State private var isAccessibilityTrusted = MenuBarOverflow.isTrusted
     @State private var isMenuBarSettingsReadable = MenuBarAllowList.isReadable
     @State private var isGrantingMenuBarSettings = false
@@ -22,14 +25,24 @@ struct PermissionsSection: View {
                 Grid(alignment: .leading, verticalSpacing: SettingsLayout.controlSpacing) {
                     GridRow(alignment: .firstTextBaseline) {
                         Text("Menu Bar Settings")
-                        PermissionStatus(isGranted: isMenuBarSettingsReadable) { isGrantingMenuBarSettings = true }
+                        PermissionStatus(isGranted: isMenuBarSettingsReadable, reservesButtonSpace: isAnyMissing) { isGrantingMenuBarSettings = true }
+                    }
+                    if LiveActivityManager.isSupported {
+                        GridRow(alignment: .firstTextBaseline) {
+                            Text("Live Activity Settings")
+                            PermissionStatus(isGranted: hasLiveActivityAccess, reservesButtonSpace: isAnyMissing, grant: grantLiveActivityAccess)
+                        }
                     }
                     GridRow(alignment: .firstTextBaseline) {
                         Text("Accessibility")
-                        PermissionStatus(isGranted: isAccessibilityTrusted, grant: openAccessibilitySettings)
+                        PermissionStatus(isGranted: isAccessibilityTrusted, reservesButtonSpace: isAnyMissing, grant: openAccessibilitySettings)
                     }
                 }
-                SettingDescription("Menu Bar Settings lets BeverageDirector see and change which apps may\nshow icons in the menu bar. Accessibility lets it show all menu bar items when expanded.")
+                if LiveActivityManager.isSupported {
+                    SettingDescription("Menu Bar Settings lets BeverageDirector see and change which apps may\nshow icons in the menu bar. Live Activity Settings lets it hide the Live\nActivities of apps that use App Protection Override. Accessibility lets it show\nall menu bar items when expanded.")
+                } else {
+                    SettingDescription("Menu Bar Settings lets BeverageDirector see and change which apps may\nshow icons in the menu bar. Accessibility lets it show all menu bar items\nwhen expanded.")
+                }
             }
         }
         .menuBarAccessImporter(isPresented: $isGrantingMenuBarSettings)
@@ -49,9 +62,22 @@ struct PermissionsSection: View {
         }
     }
 
+    private var hasLiveActivityAccess: Bool {
+        liveActivities.hasAccess ?? true
+    }
+
+    private var isAnyMissing: Bool {
+        !isMenuBarSettingsReadable || !hasLiveActivityAccess || !isAccessibilityTrusted
+    }
+
     private func refresh() {
-        isAccessibilityTrusted = MenuBarOverflow.isTrusted
-        isMenuBarSettingsReadable = MenuBarAllowList.isReadable
+        isAccessibilityTrusted = previewPermissions?.accessibility ?? MenuBarOverflow.isTrusted
+        isMenuBarSettingsReadable = previewPermissions?.menuBarSettings ?? MenuBarAllowList.isReadable
+        Task { await liveActivities.checkAccess() }
+    }
+
+    private func grantLiveActivityAccess() {
+        Task { await liveActivities.requestAccess() }
     }
 
     private func openAccessibilitySettings() {

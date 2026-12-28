@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Edit › Find… (⌘F), which puts the cursor in the Icons tab's search field. Only the Icons tab has one.
+/// Edit › Find… (⌘F), which puts the cursor in the selected tab's search field, if it has one.
 struct SearchCommands: Commands {
     let navigation: SettingsNavigation
     let focusSearchField: () -> Void
@@ -14,7 +14,7 @@ struct SearchCommands: Commands {
         CommandGroup(after: .textEditing) {
             Button("Find…", action: focusSearchField)
                 .keyboardShortcut("f")
-                .disabled(navigation.selectedTab != .icons)
+                .disabled(!navigation.selectedTab.hasSearchField)
         }
     }
 }

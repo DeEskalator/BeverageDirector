@@ -46,10 +46,10 @@ struct IconRow: Identifiable {
         let expanded: Bool
     }
 
-    /// All system items and `apps`. Sort keys come from `snapshot` where it has the item, so sorting by a state
+    /// `systemItems` and `apps`. Sort keys come from `snapshot` where it has the item, so sorting by a state
     /// doesn't move a row the moment its checkbox is clicked.
-    static func rows(apps: [MenuBarAllowList.App], profiles: MenuBarProfiles, snapshot: [String: Visibility]) -> [IconRow] {
-        let sources = MenuBarSystemItems.all.map(Source.systemItem) + apps.map(Source.app)
+    static func rows(systemItems: [MenuBarSystemItems.Item], apps: [MenuBarAllowList.App], profiles: MenuBarProfiles, snapshot: [String: Visibility]) -> [IconRow] {
+        let sources = systemItems.map(Source.systemItem) + apps.map(Source.app)
         return sources.map { source in
             let id = switch source {
             case .systemItem(let item): item.id

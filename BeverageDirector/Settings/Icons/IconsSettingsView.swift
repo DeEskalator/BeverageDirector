@@ -9,6 +9,7 @@ import SwiftUI
 /// Loads the tracked apps, or explains that they can't be read.
 struct IconsSettingsView: View {
     @Environment(MenuBarProfiles.self) private var profiles
+    @Environment(\.previewPermissions) private var previewPermissions
 
     /// `nil` while loading or when System Settings can't be read.
     @State private var apps: [MenuBarAllowList.App]?
@@ -52,7 +53,8 @@ struct IconsSettingsView: View {
 
     private func reload() {
         let ownIdentifier = Bundle.main.bundleIdentifier
-        apps = MenuBarAllowList.installedApps()?.filter { $0.id != ownIdentifier }
+        let isReadable = previewPermissions?.menuBarSettings ?? true
+        apps = isReadable ? MenuBarAllowList.installedApps()?.filter { $0.id != ownIdentifier } : nil
         hasLoaded = true
         profiles.seedIfNeeded()
     }

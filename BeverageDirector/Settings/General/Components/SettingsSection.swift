@@ -8,17 +8,18 @@ import SwiftUI
 /// One row of the General tab's grid: a right-aligned label ending in a colon, and the section's controls stacked
 /// in the second column, aligned to the label's baseline.
 struct SettingsSection<Content: View>: View {
-    let title: LocalizedStringKey
+    /// Empty for controls that explain themselves; they still line up with the other sections' controls.
+    let title: LocalizedStringKey?
     @ViewBuilder let content: Content
 
-    init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+    init(_ title: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.content = content()
     }
 
     var body: some View {
         GridRow {
-            Text(title)
+            Text(title ?? "")
                 .gridColumnAlignment(.trailing)
             VStack(alignment: .leading, spacing: SettingsLayout.controlSpacing) {
                 content
